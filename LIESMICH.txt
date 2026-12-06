@@ -23,6 +23,10 @@ Spielidee
    nicht im Spielordner. Neue Version irgendwohin entpacken und starten: der Fortschritt ist sofort da.
    Ein alter Spielstand aus einem Ordner daneben wird beim ersten Start automatisch übernommen.
 
+Updates
+   Das Spiel sucht beim Start nach neuen Versionen (Online-Archiv auf GitHub). Menü, Einstellungen: "Jetzt aktualisieren", danach neu starten.
+   Spielstand und Einstellungen bleiben dabei erhalten. Die alten Dateien liegen als Sicherung im Ordner _vor_update.
+
 Musik
    Drei Rap-Instrumentals (Boom-Bap, Trap, Bounce) werden vom Programm selbst erzeugt und liegen danach im Ordner ton.
    Gesang gibt es nicht. Eigene Lieder (.mp3 .ogg .wav) in den Ordner "musik" legen, sie laufen nach den Beats.
