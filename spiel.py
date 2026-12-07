@@ -102,7 +102,7 @@ class App(Leben, Oberflaeche, ShowBase):
         self.licht(); self.baue_welt(); self.baue_schiff()
         self.ziel = self.welt; self.statik.clearModelNodes(); self.statik.flattenStrong()
         self.schiff.flattenStrong(); self.kanone.flattenStrong()
-        self.baue_figur(); self.baue_helfer(); self.baue_gui(); self.baue_leben(); self.baue_erfolge(); self.inselfarbe(); self.setze_tageszeit(self.einst['tag'])
+        self.baue_figur(); self.baue_helfer(); self.baue_gui(); self.baue_leben(); self.baue_erfolge(); self.inselfarbe(); self.setze_tageszeit(self.einst['tag']); self.setze_grafik(self.einst['grafik'])
         self.render.setAntialias(AntialiasAttrib.MMultisample)
         self.camLens.setFov(68); self.camLens.setNearFar(0.2, 600)
         self.yaw, self.pitch, self.abstand = 0.0, 13.0, 11.0
@@ -129,11 +129,11 @@ class App(Leben, Oberflaeche, ShowBase):
         mond.getLens().setFilmSize(42, 42); mond.getLens().setNearFar(1, 90)
         n = self.render.attachNewNode(mond); n.setPos(-18, -6, 28); n.lookAt(0, 0, 0); self.sonne_licht = mond; self.sonne_n = n
         self.render.setLight(n)
-        self.fackeln = []
+        self.schatten_maske = SCHATTEN; self.fackeln = []; self.fackel_n = []; self.fackel_an = [True]*4
         for pos, stark in (((LADEN_POS[0]+1.8, LADEN_POS[1], 2.6), 1.0), ((TURM_POS[0]-2.3, TURM_POS[1], 2.4), 1.0),
                            ((0, 13.8, 2.8), 1.0), ((0, -3.0, 3.4), 1.3)):
             p = PointLight("fackel"); p.setAttenuation(Vec3(1, 0.05, 0.045))
-            n = self.render.attachNewNode(p); n.setPos(*pos); self.render.setLight(n)
+            n = self.render.attachNewNode(p); n.setPos(*pos); self.render.setLight(n); self.fackel_n.append(n)
             self.fackeln.append((p, stark))
         nebel = Fog("nebel"); nebel.setColor(0.06, 0.11, 0.21); nebel.setExpDensity(0.007)
         self.nebel = nebel; self.render.setFog(nebel)
@@ -589,11 +589,17 @@ class App(Leben, Oberflaeche, ShowBase):
 
     def splitter(self, x, y, z, tex, anzahl):
         for _ in range(anzahl):
-            if len(self.teilchen) > 150: return
+            if len(self.teilchen) > (50 if self.einst['grafik'] == 0 else 150): return
             t = self.teil(formen.box(.09, .09, .09), tex, pos=(x, y, z+.2)); t.setScale(random.uniform(.5, 1.5)); t.setHpr(random.uniform(0, 360), random.uniform(0, 360), 0)
             self.teilchen.append([t, Vec3(random.uniform(-2.4,2.4), random.uniform(-2.4,2.4), random.uniform(2,5.5)), .8])
 
     def schritt(self, task):
+        try: return self._schritt(task)
+        except Exception:
+            self.fehler_log()
+            return task.cont
+
+    def _schritt(self, task):
         dt = min(self.clock.getDt(), .05); zeit = self.clock.getFrameTime(); s = self.s
         # Kamera: Ego mit Maus, sonst mit gedrückter rechter Maustaste
         if self.ego: self.umsehen()

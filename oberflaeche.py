@@ -5,7 +5,8 @@ import numpy as np
 from direct.gui import DirectGuiGlobals as DGG
 from direct.gui.DirectGui import DirectButton, DirectEntry, DirectFrame, DirectSlider
 from direct.gui.OnscreenText import OnscreenText
-from panda3d.core import Filename, TextNode, Texture, Vec3, WindowProperties
+from panda3d.core import AntialiasAttrib, Filename, TextNode, Texture, Vec3, WindowProperties
+import traceback, time
 import formen, klang, regeln, spotify, update
 
 GOLD = (1, .82, .42, 1); WEISS = (1, 1, 1, 1); GRAU = (.62, .7, .86, 1); DUNKEL = (.05, .08, .17, .94)
@@ -27,9 +28,50 @@ TAGE = [
 ]
 
 class Oberflaeche:
+    # ---------------------------------------------------------------- Fehlerschutz
+    def fehler_log(self):
+        """Ein Fehler beendet das Spiel nicht mehr, sondern landet in fehler.log (im Datenordner)."""
+        try:
+            self._fehler_n = getattr(self, "_fehler_n", 0) + 1
+            if self._fehler_n <= 30:
+                with open(pfade.daten_ordner() / "fehler.log", "a", encoding="utf-8") as f:
+                    f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + "Version " + update.lokale_version() + "\n" + traceback.format_exc() + "\n")
+            self.s.log = "Ein Fehler ist aufgetreten, das Spiel läuft weiter (Datei fehler.log)."
+        except Exception:
+            pass
+
+    def sicher(self, f):
+        def g(*a, **k):
+            try: return f(*a, **k)
+            except Exception: self.fehler_log()
+        return g
+
+    def accept(self, event, method, extraArgs=[]):
+        return super().accept(event, self.sicher(method), extraArgs)
+
+    # ---------------------------------------------------------------- Grafikstufe
+    def setze_grafik(self, i):
+        i = int(i) % 3; self.einst["grafik"] = i
+        self.render.setAntialias(AntialiasAttrib.MMultisample if i else AntialiasAttrib.MNone)
+        if i == 0: self.sonne_licht.setShadowCaster(False)
+        else:
+            g = 1024 if i == 1 else 2048
+            self.sonne_licht.setShadowCaster(True, g, g); self.sonne_licht.setCameraMask(self.schatten_maske)
+        self.speichere_einstellungen()
+        self.fackeln_schalten()
+
+    def fackeln_schalten(self):
+        """Fackellichter, die gerade nichts beitragen (Tag), werden ganz abgeschaltet: das spart viel Rechenzeit."""
+        aus = self.fackel_faktor <= .01
+        if aus == (not self.fackel_an[0]): return
+        for k, n in enumerate(self.fackel_n):
+            if aus: self.render.clearLight(n)
+            else: self.render.setLight(n)
+            self.fackel_an[k] = not aus
+
     # ---------------------------------------------------------------- Einstellungen
     def lade_einstellungen(self):
-        self.einst = {"musik": .45, "effekte": .8, "maus": 1.0, "fov": 88, "tag": 0, "quelle": 0}
+        self.einst = {"musik": .45, "effekte": .8, "maus": 1.0, "fov": 88, "tag": 0, "quelle": 0, "grafik": 1}
         try: self.einst.update(json.loads(EINST_DATEI.read_text(encoding="utf-8")))
         except (OSError, ValueError, TypeError): pass
 
@@ -72,7 +114,7 @@ class Oberflaeche:
 
     def knopf(self, parent, x0, x1, z0, z1, cmd, args=(), farbe=KNOPF, text="", scale=.042, fg=WEISS):
         b = DirectButton(parent=parent, frameSize=(x0, x1, z0, z1), frameTexture=self.rundtex(x1-x0, z1-z0), relief=DGG.FLAT,
-                         frameColor=self.f4(farbe), command=cmd, extraArgs=list(args), pressEffect=0, rolloverSound=None,
+                         frameColor=self.f4(farbe), command=self.sicher(cmd), extraArgs=list(args), pressEffect=0, rolloverSound=None,
                          clickSound=self.sfx.get("klick"), text="", text_scale=scale)
         self._fc[id(b)] = farbe
         if text: self.text(b, text, ((x0+x1)/2, (z0+z1)/2 - scale*.3), scale, fg, TextNode.ACenter)
@@ -135,7 +177,7 @@ class Oberflaeche:
         self.amb.setColor((*d["amb"], 1)); self.sonne_licht.setColor((*d["sonne"], 1))
         r = Vec3(*d["dir"]); r.normalize(); self.sonne_n.setPos(r*34); self.sonne_n.lookAt(0, 0, 0)
         self.nebel.setColor(*d["nebel"]); self.nebel.setExpDensity(d["dichte"])
-        self.fackel_faktor = d["fackel"]
+        self.fackel_faktor = d["fackel"]; self.fackeln_schalten()
         for n, k in (("h_zen", "zen"), ("h_hor", "hor"), ("h_scheibe", "scheibe"), ("h_glow", "glow")):
             self.himmel.setShaderInput(n, Vec3(*d[k]))
         self.himmel.setShaderInput("h_dir", r)
@@ -393,15 +435,18 @@ class Oberflaeche:
             sl.setPythonTag("t", t); return sl
         self.regler = {"musik": regler(.40, "Musik", "musik", 1.0), "effekte": regler(.27, "Effekte", "effekte", 1.0),
                        "maus": regler(.14, "Mausempfindlichkeit", "maus", 3.0, .2), "fov": regler(.01, "Sichtfeld", "fov", 110, 60)}
-        self.text(p, "Tageszeit", (-1.45, -.145), .04, WEISS)
-        self.tagknoepfe = [self.knopf(p, -.45 + i*.52, -.45 + i*.52 + .48, -.2, -.08, self.tag_klick, [i], text=n, scale=.04) for i, (n, d) in enumerate(TAGE)]
-        self.knopf(p, -.73, -.01, -.42, -.30, self.vollbild, text="Vollbild an/aus", scale=.036)
-        self.knopf(p, .04, .76, -.42, -.30, self.menue_zu, text="Weiterspielen", scale=.036)
-        self.k_loesch = self.knopf(p, .81, 1.5, -.42, -.30, self.loeschen, farbe=(.5, .2, .2, 1), text="", scale=.036)
-        self.t_loesch = self.text(self.k_loesch, "Spielstand löschen", (1.155, -.39), .034, WEISS, TextNode.ACenter)
-        self.t_upd = self.text(p, "", (-1.45, -.70), .034, WEISS)
-        self.k_upd = self.knopf(p, .1, .78, -.76, -.64, self.upd_klick, text="", scale=.032); self.t_upd_k = self.text(self.k_upd, "", (.44, -.738), .032, WEISS, TextNode.ACenter)
-        self.knopf(p, -1.5, -.78, -.58, -.46, self.ende, farbe=(.4, .22, .22, 1), text="Speichern und Beenden", scale=.034)
+        self.text(p, "Tageszeit", (-1.45, -.15), .04, WEISS)
+        self.text(p, "Grafik", (-1.45, -.29), .04, WEISS)
+        self.gfxknoepfe = [self.knopf(p, -.45 + i*.52, -.45 + i*.52 + .48, -.33, -.23, self.grafik_klick, [i], text=n, scale=.04) for i, n in enumerate(("Niedrig", "Mittel", "Hoch"))]
+        self.text(p, "Niedrig = schnell (ohne Schatten, Tiere aus)", (1.1, -.29), .027, GRAU, TextNode.ALeft)
+        self.tagknoepfe = [self.knopf(p, -.45 + i*.52, -.45 + i*.52 + .48, -.19, -.09, self.tag_klick, [i], text=n, scale=.04) for i, (n, d) in enumerate(TAGE)]
+        self.knopf(p, -.73, -.01, -.47, -.37, self.vollbild, text="Vollbild an/aus", scale=.036)
+        self.knopf(p, .04, .76, -.47, -.37, self.menue_zu, text="Weiterspielen", scale=.036)
+        self.k_loesch = self.knopf(p, .81, 1.5, -.47, -.37, self.loeschen, farbe=(.5, .2, .2, 1), text="", scale=.036)
+        self.t_loesch = self.text(self.k_loesch, "Spielstand löschen", (1.155, -.44), .034, WEISS, TextNode.ACenter)
+        self.t_upd = self.text(p, "", (-1.45, -.71), .034, WEISS)
+        self.k_upd = self.knopf(p, .1, .78, -.78, -.66, self.upd_klick, text="", scale=.032); self.t_upd_k = self.text(self.k_upd, "", (.44, -.758), .032, WEISS, TextNode.ACenter)
+        self.knopf(p, -1.5, -.78, -.62, -.52, self.ende, farbe=(.4, .22, .22, 1), text="Speichern und Beenden", scale=.034)
 
     # --- Musik und Spotify
     def baue_s_musik(self, p):
@@ -456,6 +501,8 @@ class Oberflaeche:
         if self.upd.neu: self.upd.installieren()
         else: self.upd.pruefen()
 
+    def grafik_klick(self, i): self.setze_grafik(i)
+
     def tag_klick(self, i): self.setze_tageszeit(i)
 
     def loeschen(self):
@@ -489,6 +536,7 @@ class Oberflaeche:
         (self.aktual_upgrades, self.aktual_schaufeln, self.aktual_kisten, self.aktual_tiere, self.aktual_erfolge, self.aktual_musik, self.aktual_einst)[i]()
 
     def aktual_einst(self):
+        for k, b in enumerate(self.gfxknoepfe): self.faerbe(b, KNOPF_AN if k == self.einst['grafik'] else KNOPF)
         for k, b in enumerate(self.tagknoepfe): self.faerbe(b, KNOPF_AN if k == self.einst["tag"] else KNOPF)
         for k, sl in self.regler.items():
             v = self.einst[k]; sl.getPythonTag("t").setText(f"{v:.0f}" if k == "fov" else f"{v*100:.0f}%")

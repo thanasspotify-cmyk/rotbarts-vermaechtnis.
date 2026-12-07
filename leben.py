@@ -40,10 +40,15 @@ class Leben:
         self.popups = []; self.gold_anz = float(self.s.geld); self.gold_punch = 0.0
 
     def popup(self, text, farbe=(1, .85, .4, 1), x=0.0, z=.15):
-        t = OnscreenText(text=text, pos=(x, z), scale=.07, fg=farbe, shadow=(0, 0, 0, .8), mayChange=False)
+        t = OnscreenText(text=text, pos=(x, z), scale=.07, fg=farbe, shadow=(0, 0, 0, .8), mayChange=True)
         t.setBin("gui-popup", 15); self.popups.append([t, 0.0, z])
 
     def leben_schritt(self, dt, zeit):
+        if self.einst['grafik'] == 0:
+            for m in self.moewen: m[0].hide()
+            for k in self.krabben: k[0].hide()
+        else:
+            for k in self.krabben: k[0].show()
         # Palmen: Wedel wiegen sich gegeneinander, die ganze Krone schwankt leicht
         for i, (kr, g0, g1) in enumerate(self.kronen):
             w = zeit*1.3 + i*1.7
@@ -51,11 +56,10 @@ class Leben:
             g0.setR(math.sin(w*1.9)*5); g1.setR(-math.sin(w*1.9 + 1)*5); g0.setP(math.sin(w*1.5)*3); g1.setP(math.cos(w*1.4)*3)
         # Möwen kreisen
         tag = self.einst["tag"]
-        for n, fl, a, r, h, v, ph in self.moewen:
-            pass
         for m in self.moewen:
             n, fl, a, r, h, v, ph = m; m[2] = a = a + v*dt
             if tag == 2: n.hide(); continue
+            if self.einst['grafik'] == 0: n.hide(); continue
             n.show(); x, y = math.cos(a)*r, math.sin(a)*r/1.12
             n.setPos(x, y, h + math.sin(zeit*.5 + ph)*1.4); n.setH(math.degrees(a)*(1 if v > 0 else -1) + (0 if v > 0 else 180)); n.setR(-14*(1 if v > 0 else -1))
             f = math.sin(zeit*(5 + ph*.3) + ph)*(28 if math.sin(zeit*.4 + ph) > -.3 else 4)
